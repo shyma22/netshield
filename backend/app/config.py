@@ -1,0 +1,25 @@
+import os
+
+def env(name, default):
+    return os.getenv(name, default)
+
+DATABASE_URL = env("DATABASE_URL", "sqlite:///./netshield.db")
+CLIENT_API_KEY = env("CLIENT_API_KEY", "dev-client-key")
+ADMIN_API_KEY = env("ADMIN_API_KEY", "dev-admin-key")
+
+# ML layers are optional: the gateway runs on rules alone until you enable them
+USE_ML = env("USE_ML", "0") == "1"
+INJECTION_MODEL = env("INJECTION_MODEL", "protectai/deberta-v3-base-prompt-injection-v2")
+JAILBREAK_MODEL = env("JAILBREAK_MODEL", "jackhhao/jailbreak-classifier")
+USE_PRESIDIO = env("USE_PRESIDIO", "0") == "1"
+USE_FAISS = env("USE_FAISS", "0") == "1"
+EMBED_MODEL = env("EMBED_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
+
+LLM_PROVIDER = env("LLM_PROVIDER", "mock")  # mock | ollama | openai
+LLM_URL = env("LLM_URL", "http://localhost:11434")
+LLM_MODEL = env("LLM_MODEL", "llama3.2:3b")
+LLM_API_KEY = env("LLM_API_KEY", "")
+
+# Planted in the system prompt; if it appears in a reply, the prompt leaked
+CANARY = env("CANARY", "NS-CANARY-7f3a9c2e")
+MAX_UPLOAD_BYTES = int(env("MAX_UPLOAD_BYTES", str(2 * 1024 * 1024)))

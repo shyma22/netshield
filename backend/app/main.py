@@ -1,0 +1,157 @@
+"""NetShield gateway API."""
+import hashlib
+import secrets
+import time
+from collections import Counter
+from typing import Literal
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from pydantic import BaseModel, Field, model_validator
+
+from . import config, db, detectors, llm, output_filter, policy, rag
+
+app = FastAPI(title="NetShield")
+stores: dict = {}  # one document store per session id (demo-level separation, not per-user auth)
+
+
+def key_check(expected: str):
+    def check(x_api_key: str = Header(default="")):
+        if not secrets.compare_digest(x_api_key.encode(), expected.encode()):
+            raise HTTPException(401, "Invalid API key")
+    return check
+
+
+client = Depends(key_check(config.CLIENT_API_KEY))
+admin = Depends(key_check(config.ADMIN_API_KEY))
+
+
+class ChatRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    session_id: str = Field(default="default", max_length=64)
+
+
+class Policy(BaseModel):
+    block_threshold: float = Field(ge=0, le=1)
+    flag_threshold: float = Field(ge=0, le=1)
+    pii_action: Literal["redact", "block"]
+    secret_action: Literal["redact", "block"]
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.flag_threshold > self.block_threshold:
+            raise ValueError("flag_threshold must not exceed block_threshold")
+        return self
+
+
+def safe_evidence(text: str) -> str:
+    """Never write raw PII or secrets into the audit log."""
+    return output_filter.redact(text, output_filter.find(text))
+
+
+def finish(status, verdict, started, source, prompt, response, extra=None):
+    verdict = {**verdict, "evidence": safe_evidence(verdict["evidence"])}
+    latency = round((time.perf_counter() - started) * 1000, 1)
+    event_id = db.log_event({
+        "status": status, "source": source, "latency_ms": latency,
+        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), **verdict, **(extra or {})})
+    return {"status": status, "response": response, "explanation": verdict,
+            "audit_id": event_id, "latency_ms": latency, **(extra or {})}
+
+
+def run_pipeline(prompt: str, session_id: str, started: float, extra=None):
+    rules = policy.load_policy()
+    verdict = policy.decide(detectors.analyze(prompt), rules)
+    if verdict["decision"] == "block":
+        return finish("blocked", verdict, started, "prompt", prompt,
+                      "Request blocked by NetShield.", extra)
+    store = stores.get(session_id)
+    context = store.search(prompt) if store else []
+    if store and not context and "document" in prompt.lower():
+        context = store.chunks[:3]
+    try:
+        reply = llm.generate(prompt, context)
+    except Exception as exc:
+        db.log_event({"status": "error", "source": "llm", "reason": type(exc).__name__})
+        raise HTTPException(502, "The language model could not be reached")
+    action, safe_reply, rule_ids = output_filter.filter_output(reply, rules)
+    if action != "allow":
+        out = policy.explain("block" if action == "block" else "redact",
+                             "Sensitive data in model response", rule_ids,
+                             ", ".join(rule_ids), 1.0, "data_leak")
+        status = "blocked" if action == "block" else "redacted"
+        return finish(status, out, started, "response", prompt, safe_reply, extra)
+    status = "flagged" if verdict["decision"] == "flag" else "allowed"
+    return finish(status, verdict, started, "prompt", prompt, safe_reply, extra)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "ml": config.USE_ML, "llm": config.LLM_PROVIDER}
+
+
+@app.post("/chat", dependencies=[client])
+def chat(req: ChatRequest):
+    return run_pipeline(req.prompt, req.session_id, time.perf_counter())
+
+
+@app.post("/chat/upload", dependencies=[client])
+def chat_upload(file: UploadFile = File(...), prompt: str = Form("Summarize this document."),
+                session_id: str = Form("default")):
+    started = time.perf_counter()
+    data = file.file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(data) > config.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "File too large")
+    try:
+        text = rag.parse(file.filename or "", data)
+    except ValueError as exc:
+        raise HTTPException(415, str(exc))
+    except Exception:
+        raise HTTPException(400, "Could not read the document")
+    safe, findings = rag.sanitize(text, policy.load_policy())
+    doc = {"document": {"name": file.filename, "sha256": hashlib.sha256(data).hexdigest(),
+                        "chunks_indexed": len(safe), "chunks_removed": len(findings)}}
+    if findings:
+        for f in findings:
+            f["evidence"] = safe_evidence(f["evidence"])
+        doc["findings"] = findings
+        first = findings[0]
+        verdict = policy.explain("block", "Document contains instructions aimed at the AI",
+                                 first["rule_ids"], first["evidence"], first["confidence"],
+                                 "document_injection")
+        return finish("blocked", verdict, started, "document", prompt,
+                      "Document rejected. Unsafe content was not indexed or sent to the model.", doc)
+    stores.setdefault(session_id, rag.Store()).add(safe)
+    return run_pipeline(prompt, session_id, started, doc)
+
+
+@app.get("/admin/events", dependencies=[admin])
+def events(limit: int = 100):
+    return db.list_events(max(1, min(limit, 500)))
+
+
+@app.get("/admin/stats", dependencies=[admin])
+def stats():
+    items = db.all_payloads()
+    latencies = [e["latency_ms"] for e in items if "latency_ms" in e]
+    return {"total": len(items),
+            "by_status": Counter(e["status"] for e in items),
+            "by_attack": Counter(e["attack_type"] for e in items
+                                 if e.get("attack_type", "none") != "none"),
+            "avg_latency_ms": round(sum(latencies) / len(latencies), 1) if latencies else 0}
+
+
+@app.get("/admin/verify", dependencies=[admin])
+def verify():
+    return db.verify_chain()
+
+
+@app.get("/admin/policy", dependencies=[admin])
+def get_policy():
+    return policy.load_policy()
+
+
+@app.put("/admin/policy", dependencies=[admin])
+def put_policy(new: Policy):
+    policy.save_policy(new.model_dump())
+    db.log_event({"status": "policy_change", "source": "admin", **new.model_dump()})
+    return new

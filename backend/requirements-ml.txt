@@ -1,0 +1,8 @@
+transformers
+torch
+sentencepiece
+protobuf
+sentence-transformers
+faiss-cpu
+presidio-analyzer
+spacy

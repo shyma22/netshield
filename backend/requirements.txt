@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+python-multipart
+sqlalchemy
+httpx
+pypdf
+python-docx
+pytest
+# for PostgreSQL
+psycopg[binary]
