@@ -23,3 +23,6 @@ LLM_API_KEY = env("LLM_API_KEY", "")
 # Planted in the system prompt; if it appears in a reply, the prompt leaked
 CANARY = env("CANARY", "NS-CANARY-7f3a9c2e")
 MAX_UPLOAD_BYTES = int(env("MAX_UPLOAD_BYTES", str(2 * 1024 * 1024)))
+
+# Demo-only: exposes an UNPROTECTED chat route for the split-screen comparison. Never enable in production.
+DEMO_MODE = env("DEMO_MODE", "0") == "1"
