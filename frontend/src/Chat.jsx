@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
+import Trace from "./Trace.jsx";
 
 const session = Math.random().toString(36).slice(2);
 
-export default function Chat() {
-  const [key, setKey] = useState("");
+export default function Chat({ clientKey: key }) {
   const [prompt, setPrompt] = useState("");
   const [file, setFile] = useState(null);
   const [log, setLog] = useState([]);
@@ -37,7 +37,6 @@ export default function Chat() {
 
   return (
     <>
-      <input type="password" placeholder="Client API key" value={key} onChange={(e) => setKey(e.target.value)} />
       <textarea rows="3" placeholder="Ask something..." value={prompt} onChange={(e) => setPrompt(e.target.value)} />
       <div className="row">
         <input type="file" accept=".txt,.md,.pdf,.docx" onChange={(e) => setFile(e.target.files[0] || null)} />
@@ -48,6 +47,7 @@ export default function Chat() {
         <div className="card" key={m.audit_id}>
           <b>You:</b> {m.prompt}{"\n"}
           <b>Reply:</b> {m.response}{"\n"}
+          <Trace trace={m.trace} />
           <b className={m.status}>{m.status.toUpperCase()}</b> | {m.explanation.reason} | rules:{" "}
           {m.explanation.rule_ids.join(", ") || "none"} | score {m.explanation.confidence} | {m.latency_ms} ms
           {m.explanation.evidence && `\nEvidence: ${m.explanation.evidence}`}

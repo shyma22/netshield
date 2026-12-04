@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
+import Chart from "./Chart.jsx";
 
-export default function Dashboard() {
-  const [key, setKey] = useState("");
+export default function Dashboard({ adminKey: key }) {
   const [data, setData] = useState(null);
   const [policy, setPolicy] = useState(null);
   const [error, setError] = useState("");
@@ -48,7 +48,6 @@ export default function Dashboard() {
   return (
     <>
       <div className="row">
-        <input type="password" placeholder="Admin API key" value={key} onChange={(e) => setKey(e.target.value)} />
         <button onClick={connect}>Connect</button>
       </div>
       {error && <p className="blocked">{error}</p>}
@@ -63,6 +62,7 @@ export default function Dashboard() {
                 : `TAMPERING DETECTED at record ${data.chain.broken_at_id}`}
             </span>
           </div>
+          <Chart stats={data.stats} events={data.events} />
           {policy && (
             <div className="card row">
               {["block_threshold", "flag_threshold"].map((n) => (

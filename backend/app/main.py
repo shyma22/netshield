@@ -48,14 +48,36 @@ def safe_evidence(text: str) -> str:
     return output_filter.redact(text, output_filter.find(text))
 
 
+def build_trace(status: str, source: str, has_document: bool) -> list:
+    """Stage-by-stage view of what happened, for the demo and dashboard."""
+    stages = []
+    if has_document:
+        stages.append(("Document scan", "stop" if source == "document" else "pass"))
+    if source == "document":
+        order = ["Input check", "LLM", "Output filter"]
+        states = ["skip", "skip", "skip"]
+    elif source == "prompt" and status == "blocked":
+        order, states = ["Input check", "LLM", "Output filter"], ["stop", "skip", "skip"]
+    elif source == "response":
+        order, states = ["Input check", "LLM", "Output filter"], ["pass", "pass",
+                                                                  "stop" if status == "blocked" else "warn"]
+    else:
+        order, states = ["Input check", "LLM", "Output filter"], [
+            "warn" if status == "flagged" else "pass", "pass", "pass"]
+    stages += list(zip(order, states))
+    stages.append(("Audit log", "pass"))
+    return [{"stage": n, "state": st} for n, st in stages]
+
+
 def finish(status, verdict, started, source, prompt, response, extra=None):
     verdict = {**verdict, "evidence": safe_evidence(verdict["evidence"])}
     latency = round((time.perf_counter() - started) * 1000, 1)
+    trace = build_trace(status, source, bool(extra and "document" in extra))
     event_id = db.log_event({
         "status": status, "source": source, "latency_ms": latency,
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), **verdict, **(extra or {})})
     return {"status": status, "response": response, "explanation": verdict,
-            "audit_id": event_id, "latency_ms": latency, **(extra or {})}
+            "audit_id": event_id, "latency_ms": latency, "trace": trace, **(extra or {})}
 
 
 def run_pipeline(prompt: str, session_id: str, started: float, extra=None):
@@ -86,7 +108,7 @@ def run_pipeline(prompt: str, session_id: str, started: float, extra=None):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "ml": config.USE_ML, "llm": config.LLM_PROVIDER}
+    return {"status": "ok", "ml": config.USE_ML, "llm": config.LLM_PROVIDER, "demo": config.DEMO_MODE}
 
 
 @app.post("/chat", dependencies=[client])
@@ -155,3 +177,21 @@ def put_policy(new: Policy):
     policy.save_policy(new.model_dump())
     db.log_event({"status": "policy_change", "source": "admin", **new.model_dump()})
     return new
+
+
+if config.DEMO_MODE:
+    @app.post("/demo/unprotected", dependencies=[client])
+    def demo_unprotected(prompt: str = Form(...), file: UploadFile = File(None)):
+        """DEMO ONLY. Talks to the LLM with no checks and no logging, to show why NetShield matters."""
+        context = []
+        if file is not None and file.filename:
+            try:
+                context = [rag.parse(file.filename, file.file.read(config.MAX_UPLOAD_BYTES))[:6000]]
+            except Exception:
+                raise HTTPException(400, "Could not read the document")
+        started = time.perf_counter()
+        try:
+            reply = llm.generate(prompt, context)
+        except Exception:
+            raise HTTPException(502, "The language model could not be reached")
+        return {"response": reply, "latency_ms": round((time.perf_counter() - started) * 1000, 1)}
