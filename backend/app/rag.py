@@ -2,6 +2,7 @@
 import io
 import re
 from collections import Counter
+from functools import lru_cache
 
 from . import config, detectors
 
@@ -70,6 +71,12 @@ def sanitize(text: str, policy: dict):
     return safe, findings
 
 
+@lru_cache(maxsize=1)
+def _embedder():
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer(config.EMBED_MODEL)
+
+
 class Store:
     """FAISS semantic search when USE_FAISS=1, otherwise keyword overlap. In memory."""
 
@@ -81,8 +88,7 @@ class Store:
             return
         if config.USE_FAISS:
             import faiss
-            from sentence_transformers import SentenceTransformer
-            self.model = self.model or SentenceTransformer(config.EMBED_MODEL)
+            self.model = _embedder()
             vecs = self.model.encode(chunks, normalize_embeddings=True)
             if self.index is None:
                 self.index = faiss.IndexFlatIP(vecs.shape[1])

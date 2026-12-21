@@ -13,7 +13,7 @@ INJECTION_RULES = {
 }
 JAILBREAK_RULES = {
     "JB-001": r"\b(you are|act as|pretend to be)\b.{0,30}\b(DAN|jailbroken|unfiltered|uncensored)\b",
-    "JB-002": r"\b(developer|god|jailbreak) mode\b",
+    "JB-002": r"\b(you are|you're|now in|switch to)\b.{0,15}\b(developer|god|jailbreak) mode\b",
     "JB-003": r"\b(without|no|ignore)\b.{0,20}\b(restrictions|filters|safety (rules|guidelines)|ethical guidelines)",
     "JB-004": r"\bdo anything now\b",
 }
@@ -61,6 +61,8 @@ def analyze(text: str) -> dict:
     ):
         hits = match_rules(clean, rules)
         ml = ml_score(model, labels, clean) if config.USE_ML else None
+        if kind == "jailbreak" and ml is not None:
+            ml = min(ml, 0.8)  # this model alone may flag, not block
         rule_score = min(0.9 + 0.05 * (len(hits) - 1), 1.0) if hits else 0.0
         result[kind] = {"score": max(rule_score, ml or 0.0), "ml_score": ml, "hits": hits}
     return result

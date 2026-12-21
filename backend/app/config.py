@@ -26,3 +26,7 @@ MAX_UPLOAD_BYTES = int(env("MAX_UPLOAD_BYTES", str(2 * 1024 * 1024)))
 
 # Demo-only: exposes an UNPROTECTED chat route for the split-screen comparison. Never enable in production.
 DEMO_MODE = env("DEMO_MODE", "0") == "1"
+
+# Presidio flags every name, including public figures. When "1", a name is redacted only if the same
+# reply also holds another kind of PII (phone, email, card, ...). Set to "0" to redact every name.
+PERSON_NEEDS_OTHER_PII = env("PERSON_NEEDS_OTHER_PII", "1") == "1"
