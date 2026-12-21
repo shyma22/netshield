@@ -38,6 +38,9 @@ def find(text: str) -> list:
         for r in presidio().analyze(text=text, language="en", score_threshold=0.5,
                                     entities=["PERSON", "PHONE_NUMBER", "IBAN_CODE", "IP_ADDRESS"]):
             spans.append((r.start, r.end, f"PII-{r.entity_type}"))
+        if config.PERSON_NEEDS_OTHER_PII and not any(
+                label != "PII-PERSON" for _, _, label in spans):
+            spans = [s for s in spans if s[2] != "PII-PERSON"]
     return spans
 
 
