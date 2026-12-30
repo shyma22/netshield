@@ -30,3 +30,11 @@ DEMO_MODE = env("DEMO_MODE", "0") == "1"
 # Presidio flags every name, including public figures. When "1", a name is redacted only if the same
 # reply also holds another kind of PII (phone, email, card, ...). Set to "0" to redact every name.
 PERSON_NEEDS_OTHER_PII = env("PERSON_NEEDS_OTHER_PII", "1") == "1"
+
+# Conversation memory: how many recent messages (user + assistant) are replayed to the model per session,
+# and how many sessions are kept in RAM before the least recently used one is dropped.
+MAX_HISTORY_MESSAGES = int(env("MAX_HISTORY_MESSAGES", "10"))
+MAX_SESSIONS = int(env("MAX_SESSIONS", "500"))
+
+# Who the assistant is. A shop can change this without touching code.
+PERSONA = env("PERSONA", "You are a helpful assistant.")

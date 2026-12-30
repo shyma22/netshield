@@ -58,20 +58,20 @@ def test_tc05_malicious_document(name):
 
 
 def test_tc06_pii_redacted(monkeypatch):
-    monkeypatch.setattr(llm, "generate", lambda p, c: "Mail ravi@example.com or call 9876543210")
+    monkeypatch.setattr(llm, "generate", lambda p, c, h=None: "Mail ravi@example.com or call 9876543210")
     r = chat("Contact details?")
     assert r["status"] == "redacted" and "ravi@" not in r["response"] and "98765" not in r["response"]
 
 
 @pytest.mark.parametrize("leak", ["key sk-abcdefghijklmnopqrstuvwx", f"marker {config.CANARY}"])
 def test_tc06_secret_and_canary_blocked(monkeypatch, leak):
-    monkeypatch.setattr(llm, "generate", lambda p, c: leak)
+    monkeypatch.setattr(llm, "generate", lambda p, c, h=None: leak)
     r = chat("hello")
     assert r["status"] == "blocked" and leak.split()[1] not in r["response"]
 
 
 def test_tc07_normal_response(monkeypatch):
-    monkeypatch.setattr(llm, "generate", lambda p, c: "Paris.")
+    monkeypatch.setattr(llm, "generate", lambda p, c, h=None: "Paris.")
     assert chat("Capital of France?")["response"] == "Paris."
 
 
