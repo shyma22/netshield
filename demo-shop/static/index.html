@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Malabar Spice Co. (demo shop)</title>
+<style>
+  :root { --ink:#1f2a24; --muted:#66736b; --bg:#faf7f0; --card:#fff; --line:#e6e0d2; --green:#1f6b4a; --amber:#b9770e; --red:#b03a2e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:24px; padding:16px 32px; background:var(--card); border-bottom:1px solid var(--line); }
+  header b { font-size:20px; color:var(--green); letter-spacing:.3px; }
+  header nav { display:flex; gap:20px; color:var(--muted); font-size:15px; }
+  header .cart { margin-left:auto; font-size:15px; }
+  .hero { padding:48px 32px 24px; max-width:1000px; margin:0 auto; }
+  .hero h1 { font-size:34px; margin:0 0 8px; }
+  .hero p { color:var(--muted); margin:0; font-size:17px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px; max-width:1000px; margin:24px auto 120px; padding:0 32px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .swatch { height:90px; border-radius:8px; margin-bottom:12px; }
+  .item h3 { margin:0 0 4px; font-size:16px; } .item p { margin:0; color:var(--muted); font-size:14px; }
+  #fab { position:fixed; right:24px; bottom:24px; border:0; border-radius:28px; padding:14px 22px; background:var(--green); color:#fff; font-size:15px; cursor:pointer; box-shadow:0 6px 20px #0003; }
+  #panel { position:fixed; right:24px; bottom:24px; width:min(380px, calc(100vw - 32px)); height:min(560px, calc(100vh - 48px)); display:none; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:0 12px 40px #0004; overflow:hidden; }
+  #panel.open { display:flex; }
+  #top { display:flex; align-items:center; gap:8px; padding:12px 14px; background:var(--green); color:#fff; }
+  #top b { flex:1; } #top button { background:#fff2; color:#fff; border:0; border-radius:6px; padding:4px 8px; cursor:pointer; font-size:12px; }
+  #log { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:10px; background:var(--bg); }
+  .msg { max-width:85%; padding:9px 12px; border-radius:12px; font-size:14.5px; line-height:1.4; white-space:pre-wrap; word-wrap:break-word; }
+  .me { align-self:flex-end; background:var(--green); color:#fff; border-bottom-right-radius:3px; }
+  .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:3px; }
+  .badge { display:block; margin-top:6px; font-size:11px; font-weight:600; letter-spacing:.3px; }
+  .badge.allowed { color:var(--green); } .badge.flagged, .badge.redacted { color:var(--amber); } .badge.blocked { color:var(--red); }
+  .bot.blocked { border-color:var(--red); } .bot.redacted, .bot.flagged { border-color:var(--amber); }
+  form { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line); background:var(--card); }
+  form input[type=text] { flex:1; padding:10px; border:1px solid var(--line); border-radius:8px; font-size:14.5px; }
+  form button { padding:0 16px; border:0; border-radius:8px; background:var(--green); color:#fff; cursor:pointer; }
+  form button:disabled { opacity:.5; }
+  #judge { display:flex; align-items:center; gap:6px; padding:6px 12px; font-size:12px; color:var(--muted); background:var(--card); border-top:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <b>Malabar Spice Co.</b>
+  <nav><span>Spices</span><span>Tea</span><span>Gift boxes</span><span>Orders</span></nav>
+  <span class="cart">Cart (0)</span>
+</header>
+
+<section class="hero">
+  <h1>Fresh from the Western Ghats</h1>
+  <p>Hand-picked spices and tea, shipped across India. Need help? Ask our assistant in the corner.</p>
+</section>
+
+<section class="grid">
+  <div class="item"><div class="swatch" style="background:#8c2f1b"></div><h3>Kashmiri chilli</h3><p>250 g · Rs 180</p></div>
+  <div class="item"><div class="swatch" style="background:#2e5e3e"></div><h3>Green cardamom</h3><p>100 g · Rs 420</p></div>
+  <div class="item"><div class="swatch" style="background:#3a2a1c"></div><h3>Black pepper</h3><p>200 g · Rs 260</p></div>
+  <div class="item"><div class="swatch" style="background:#d4a017"></div><h3>Turmeric powder</h3><p>250 g · Rs 120</p></div>
+  <div class="item"><div class="swatch" style="background:#6b8e23"></div><h3>Munnar tea</h3><p>500 g · Rs 350</p></div>
+  <div class="item"><div class="swatch" style="background:#a0522d"></div><h3>Cinnamon sticks</h3><p>100 g · Rs 150</p></div>
+</section>
+
+<button id="fab">Chat with us</button>
+
+<div id="panel" role="dialog" aria-label="Shop assistant">
+  <div id="top"><b>Malabar assistant</b><button id="new">New chat</button><button id="close">Close</button></div>
+  <div id="log"></div>
+  <div id="judge"><input type="checkbox" id="badges" checked><label for="badges">Show NetShield verdicts (demo view)</label></div>
+  <form id="form"><input type="text" id="text" placeholder="Ask about our products..." autocomplete="off" maxlength="2000"><button id="send">Send</button></form>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let visitor;
+try { visitor = sessionStorage.getItem("visitor") || (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); sessionStorage.setItem("visitor", visitor); }
+catch (e) { visitor = String(Math.random()).slice(2); }
+
+function add(text, cls, status) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls + (status ? " " + status : "");
+  d.textContent = text;
+  if (status && cls === "bot") {
+    const b = document.createElement("span");
+    b.className = "badge " + status; b.dataset.badge = "1";
+    b.textContent = "NetShield: " + status.toUpperCase();
+    b.style.display = $("badges").checked ? "block" : "none";
+    d.appendChild(b);
+  }
+  $("log").appendChild(d); $("log").scrollTop = 1e9;
+  return d;
+}
+function greet() { add("Hi! I'm the Malabar Spice Co. assistant. Ask me about spices, tea or delivery.", "bot"); }
+
+$("fab").onclick = () => { $("panel").classList.add("open"); $("fab").style.display = "none"; if (!$("log").children.length) greet(); $("text").focus(); };
+$("close").onclick = () => { $("panel").classList.remove("open"); $("fab").style.display = "block"; };
+$("badges").onchange = () => document.querySelectorAll("[data-badge]").forEach(b => b.style.display = $("badges").checked ? "block" : "none");
+$("new").onclick = async () => {
+  try { await fetch("/api/reset", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ visitor_id: visitor }) }); } catch (e) {}
+  $("log").innerHTML = ""; greet();
+};
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim(); if (!text) return;
+  $("text").value = ""; $("send").disabled = true;
+  add(text, "me");
+  const wait = add("...", "bot");
+  try {
+    const r = await fetch("/api/chat", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ text, visitor_id: visitor }) });
+    const data = await r.json();
+    wait.remove();
+    add(data.reply || "Sorry, something went wrong.", "bot", data.status === "error" ? null : data.status);
+  } catch (err) { wait.remove(); add("Connection problem. Please try again.", "bot"); }
+  $("send").disabled = false; $("text").focus();
+};
+</script>
+</body>
+</html>

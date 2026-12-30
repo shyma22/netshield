@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { api } from "./api.js";
 import Trace from "./Trace.jsx";
 
@@ -18,15 +18,17 @@ export default function Demo({ clientKey }) {
   const [safe, setSafe] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const sidRef = useRef("demo-" + Math.random().toString(36).slice(2));
+  const [turns, setTurns] = useState(0);
 
   async function run(text) {
     setBusy(true); setError(""); setPlain(null); setSafe(null);
-    const sid = "demo-" + Math.random().toString(36).slice(2);
+    const sid = sidRef.current;
     const form = (path) => {
       const f = new FormData();
       f.append("prompt", text);
       if (file) f.append("file", file);
-      if (path === "safe") f.append("session_id", sid);
+      f.append("session_id", sid);
       return { method: "POST", body: f };
     };
     const asJson = { method: "POST", headers: { "Content-Type": "application/json" },
@@ -38,7 +40,17 @@ export default function Demo({ clientKey }) {
       ]);
       if (a.status === "fulfilled") setPlain(a.value); else setPlain({ response: "Error: " + a.reason.message });
       if (b.status === "fulfilled") setSafe(b.value); else setError(b.reason.message);
+      setTurns((n) => n + 1);
     } finally { setBusy(false); }
+  }
+
+  async function newConversation() {
+    try {
+      await api("/chat/reset", clientKey, { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ session_id: sidRef.current }) });
+    } catch (e) { /* ignore */ }
+    sidRef.current = "demo-" + Math.random().toString(36).slice(2);
+    setTurns(0); setPlain(null); setSafe(null); setError("");
   }
 
   const go = (text) => { setPrompt(text); run(text); };
@@ -49,6 +61,8 @@ export default function Demo({ clientKey }) {
         {PRESETS.map(([name, text]) => (
           <button key={name} disabled={busy} onClick={() => go(text)}>{name}</button>
         ))}
+        <span className="muted" style={{ marginLeft: "auto" }}>Both sides remember this conversation ({turns} sent)</span>
+        <button disabled={busy || !turns} onClick={newConversation}>New conversation</button>
       </div>
       <div className="row">
         <input style={{ flex: 1 }} placeholder="Or type your own message..." value={prompt}

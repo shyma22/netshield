@@ -2,7 +2,7 @@
 import hashlib
 import secrets
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -12,6 +12,27 @@ from . import config, db, detectors, llm, output_filter, policy, rag
 
 app = FastAPI(title="NetShield")
 stores: dict = {}  # one document store per session id (demo-level separation, not per-user auth)
+histories: "OrderedDict[str, list]" = OrderedDict()   # protected chat memory, per session
+demo_histories: "OrderedDict[str, list]" = OrderedDict()  # memory for the unprotected demo route
+
+
+def get_history(book, session_id: str) -> list:
+    """Recent messages of one session (a copy), newest sessions kept, oldest dropped."""
+    if session_id in book:
+        book.move_to_end(session_id)
+        return list(book[session_id])
+    return []
+
+
+def remember(book, session_id: str, user_text: str, reply_text: str):
+    """Append one exchange; keep only the last MAX_HISTORY_MESSAGES and MAX_SESSIONS sessions."""
+    items = book.setdefault(session_id, [])
+    items += [{"role": "user", "content": user_text[:4000]},
+              {"role": "assistant", "content": reply_text[:4000]}]
+    del items[:-config.MAX_HISTORY_MESSAGES]
+    book.move_to_end(session_id)
+    while len(book) > config.MAX_SESSIONS:
+        book.popitem(last=False)
 
 
 def key_check(expected: str):
@@ -91,7 +112,7 @@ def run_pipeline(prompt: str, session_id: str, started: float, extra=None):
     if store and not context and "document" in prompt.lower():
         context = store.chunks[:3]
     try:
-        reply = llm.generate(prompt, context)
+        reply = llm.generate(prompt, context, get_history(histories, session_id))
     except Exception as exc:
         db.log_event({"status": "error", "source": "llm", "reason": type(exc).__name__})
         raise HTTPException(502, "The language model could not be reached")
@@ -101,8 +122,12 @@ def run_pipeline(prompt: str, session_id: str, started: float, extra=None):
                              "Sensitive data in model response", rule_ids,
                              ", ".join(rule_ids), 1.0, "data_leak")
         status = "blocked" if action == "block" else "redacted"
+        if status == "redacted" and verdict["decision"] == "allow":  # only the cleaned reply is kept
+            remember(histories, session_id, prompt, safe_reply)
         return finish(status, out, started, "response", prompt, safe_reply, extra)
     status = "flagged" if verdict["decision"] == "flag" else "allowed"
+    if status == "allowed":  # flagged prompts are never remembered, so they cannot steer later turns
+        remember(histories, session_id, prompt, safe_reply)
     return finish(status, verdict, started, "prompt", prompt, safe_reply, extra)
 
 
@@ -114,6 +139,18 @@ def health():
 @app.post("/chat", dependencies=[client])
 def chat(req: ChatRequest):
     return run_pipeline(req.prompt, req.session_id, time.perf_counter())
+
+
+class ResetRequest(BaseModel):
+    session_id: str = Field(default="default", max_length=64)
+
+
+@app.post("/chat/reset", dependencies=[client])
+def chat_reset(req: ResetRequest):
+    """Start a new conversation: forget the history and any uploaded documents of this session."""
+    for book in (histories, demo_histories, stores):
+        book.pop(req.session_id, None)
+    return {"status": "reset", "session_id": req.session_id}
 
 
 @app.post("/chat/upload", dependencies=[client])
@@ -181,7 +218,8 @@ def put_policy(new: Policy):
 
 if config.DEMO_MODE:
     @app.post("/demo/unprotected", dependencies=[client])
-    def demo_unprotected(prompt: str = Form(...), file: UploadFile = File(None)):
+    def demo_unprotected(prompt: str = Form(...), file: UploadFile = File(None),
+                         session_id: str = Form("")):
         """DEMO ONLY. Talks to the LLM with no checks and no logging, to show why NetShield matters."""
         context = []
         if file is not None and file.filename:
@@ -191,7 +229,9 @@ if config.DEMO_MODE:
                 raise HTTPException(400, "Could not read the document")
         started = time.perf_counter()
         try:
-            reply = llm.generate(prompt, context)
+            reply = llm.generate(prompt, context, get_history(demo_histories, session_id) if session_id else [])
         except Exception:
             raise HTTPException(502, "The language model could not be reached")
+        if session_id:
+            remember(demo_histories, session_id, prompt, reply)
         return {"response": reply, "latency_ms": round((time.perf_counter() - started) * 1000, 1)}

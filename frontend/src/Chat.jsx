@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { api } from "./api.js";
 import Trace from "./Trace.jsx";
 
-const session = Math.random().toString(36).slice(2);
+const newId = () => Math.random().toString(36).slice(2);
 
 export default function Chat({ clientKey: key }) {
   const [prompt, setPrompt] = useState("");
@@ -10,6 +10,7 @@ export default function Chat({ clientKey: key }) {
   const [log, setLog] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [session, setSession] = useState(newId);
 
   async function send() {
     setBusy(true);
@@ -35,8 +36,22 @@ export default function Chat({ clientKey: key }) {
     setBusy(false);
   }
 
+  async function newConversation() {
+    try {
+      await api("/chat/reset", key, { method: "POST", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ session_id: session }) });
+    } catch (e) { /* the old session is simply abandoned */ }
+    setSession(newId()); setLog([]); setError("");
+  }
+
   return (
     <>
+      <div className="row">
+        <span className="muted" style={{ flex: 1 }}>
+          The assistant remembers this conversation ({log.length} message{log.length === 1 ? "" : "s"} so far).
+        </span>
+        <button disabled={busy || !log.length} onClick={newConversation}>New conversation</button>
+      </div>
       <textarea rows="3" placeholder="Ask something..." value={prompt} onChange={(e) => setPrompt(e.target.value)} />
       <div className="row">
         <input type="file" accept=".txt,.md,.pdf,.docx" onChange={(e) => setFile(e.target.files[0] || null)} />
